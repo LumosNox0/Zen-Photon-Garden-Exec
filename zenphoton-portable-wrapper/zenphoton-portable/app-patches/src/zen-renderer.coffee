@@ -31,7 +31,7 @@ class Segment
     # Default 1.5 matches the IOR slider's midpoint; 1.0 would mean no bending.
     # @color is the segment's RGB tint [0,1]. White (default) means no tint;
     # colored segments tint the light that scatters off or passes through them.
-    constructor: (@x0, @y0, @x1, @y1, @diffuse, @reflective, @transmissive, @ior = 1.5, @color = [1.0, 1.0, 1.0]) ->
+    constructor: (@x0, @y0, @x1, @y1, @diffuse, @reflective, @transmissive, @ior = 1.5, @color = [1.0, 1.0, 1.0], @name = null) ->
 
     length: ->
         dx = @x1 - @x0
@@ -300,7 +300,7 @@ class Renderer
     setDefaultLightSource: ->
         @lightX = @width / 2
         @lightY = @height / 2
-        @lights = [{x: @lightX, y: @lightY, color: @lightColor, intensity: @lightIntensity}]
+        @lights = [{x: @lightX, y: @lightY, color: @lightColor, intensity: @lightIntensity, name: null}]
 
     isDefaultLightSource: ->
         return @lightX == @width / 2 and @lightY == @height / 2
@@ -763,7 +763,7 @@ class Renderer
     cloneSegment: (s) ->
         # Preserve the Segment class (it has the length() method used by
         # trimSegments), but copy every field so it is independent.
-        return new Segment(s.x0, s.y0, s.x1, s.y1, s.diffuse, s.reflective, s.transmissive, s.ior, s.color or [1.0, 1.0, 1.0])
+        return new Segment(s.x0, s.y0, s.x1, s.y1, s.diffuse, s.reflective, s.transmissive, s.ior, s.color or [1.0, 1.0, 1.0], s.name)
 
     cloneLens: (lens) ->
         return {
@@ -777,6 +777,7 @@ class Renderer
             diffuse: lens.diffuse
             reflective: lens.reflective
             transmissive: lens.transmissive
+            name: lens.name
         }
 
     setState: (record) ->

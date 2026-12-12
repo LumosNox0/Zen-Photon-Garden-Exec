@@ -483,7 +483,8 @@ class GardenUI
                     x: @renderer.width / 2 + (Math.random() - 0.5) * 100,
                     y: @renderer.height / 2 + (Math.random() - 0.5) * 100,
                     color: [1.0, 1.0, 1.0],
-                    intensity: @renderer.lightIntensity
+                    intensity: @renderer.lightIntensity,
+                    name: null
                 })
                 @setSelected({type: 'light', index: @renderer.lights.length - 1})
                 @renderer.clear()
@@ -744,7 +745,8 @@ class GardenUI
             newLens = {
                 x0: lens.x0, y0: lens.y0, x1: lens.x1, y1: lens.y1,
                 r: lens.r, f: lens.f, ior: lens.ior,
-                diffuse: lens.diffuse, reflective: lens.reflective, transmissive: lens.transmissive
+                diffuse: lens.diffuse, reflective: lens.reflective, transmissive: lens.transmissive,
+                name: @duplicateName(lens.name, 'Lens')
             }
             @renderer.lenses.push(newLens)
             @setSelected({type: 'lens', index: @renderer.lenses.length - 1})
@@ -752,7 +754,7 @@ class GardenUI
             seg = @renderer.segments[@selected.index]
             newSeg = new Segment(seg.x0, seg.y0, seg.x1, seg.y1,
                 seg.diffuse, seg.reflective, seg.transmissive, seg.ior,
-                seg.color or [1.0, 1.0, 1.0])
+                seg.color or [1.0, 1.0, 1.0], @duplicateName(seg.name, 'Wall'))
             @renderer.segments.push(newSeg)
             @setSelected({type: 'segment', index: @renderer.segments.length - 1})
         else if @selected.type == 'light'
@@ -760,7 +762,8 @@ class GardenUI
             newLight = {
                 x: light.x + 20, y: light.y + 20,
                 color: (light.color or [1.0, 1.0, 1.0]).slice(),
-                intensity: light.intensity or @renderer.lightIntensity
+                intensity: light.intensity or @renderer.lightIntensity,
+                name: @duplicateName(light.name, 'Light')
             }
             @renderer.lights.push(newLight)
             @setSelected({type: 'light', index: @renderer.lights.length - 1})
@@ -795,7 +798,16 @@ class GardenUI
             div = $('<div class="obj-item"></div>')
             if @selected and @selected.type == item.type and @selected.index == item.index
                 div.addClass('selected')
-            div.append($('<span class="obj-label">' + item.label + '</span>'))
+
+            displayName = item.obj.name or item.label
+            labelSpan = $('<span class="obj-label" title="Double-click to rename"></span>').text(displayName)
+
+            # Double-click to rename inline
+            labelSpan.dblclick (e) =>
+                e.stopPropagation()
+                @beginRename(div, item)
+
+            div.append(labelSpan)
 
             actions = $('<span class="obj-actions"></span>')
             dupBtn = $('<button class="obj-action-btn" title="Duplicate">⧉</button>')
@@ -820,6 +832,84 @@ class GardenUI
                 @refreshObjectList()
 
             container.append(div)
+
+    beginRename: (div, item) ->
+        labelSpan = div.find('.obj-label')
+        originalText = labelSpan.text()
+        $('<input class="obj-rename-input" type="text" />')
+            .val(originalText)
+            .insertAfter(labelSpan)
+        labelSpan.hide()
+        input = div.find('.obj-rename-input')
+        input.focus()
+        input.select()
+
+        committed = false
+        commit = (cancel) =>
+            return if committed
+            committed = true
+            newName = input.val().trim()
+            if not cancel and newName and newName != originalText
+                @renameObject(item, newName)
+            else
+                @refreshObjectList()
+
+        input.keydown (e) =>
+            if e.keyCode == 13  # Enter
+                e.preventDefault()
+                commit(false)
+            else if e.keyCode == 27  # Escape
+                e.preventDefault()
+                commit(true)
+
+        input.blur =>
+            commit(false)
+
+    renameObject: (item, newName) ->
+        # Reject if the name is already used by another object in the list.
+        existing = @findNamedObject(newName)
+        if existing and (existing.type != item.type or existing.index != item.index)
+            # Name already in use — keep the old name (do nothing).
+            @refreshObjectList()
+            return
+
+        @undo.checkpoint()
+        @renderer.clear()
+        if item.type == 'segment'
+            @renderer.segments[item.index].name = newName
+        else if item.type == 'lens'
+            @renderer.lenses[item.index].name = newName
+        else if item.type == 'light'
+            @renderer.lights[item.index].name = newName
+        @updateLink()
+        @refreshObjectList()
+
+    findNamedObject: (name) ->
+        # Returns the first object (segment, lens, or light) whose custom name
+        # matches the given name, or null if none found.
+        for i in [0...@renderer.segments.length]
+            s = @renderer.segments[i]
+            return {type: 'segment', index: i} if s.name == name
+        for i in [0...@renderer.lenses.length]
+            l = @renderer.lenses[i]
+            return {type: 'lens', index: i} if l.name == name
+        for i in [0...(@renderer.lights ? []).length]
+            light = @renderer.lights[i]
+            return {type: 'light', index: i} if light.name == name
+        return null
+
+    duplicateName: (name, defaultPrefix) ->
+        # Returns a name for a duplicate: if the original has a custom name,
+        # try "Name (copy)", then "Name (copy 2)", etc. Otherwise use default.
+        if not name
+            return null
+        base = name + ' (copy)'
+        candidate = base
+        n = 2
+        while @findNamedObject(candidate)
+            candidate = name + ' (copy ' + n + ')'
+            n++
+        return candidate
 
     # ---- Hit testing ----
 
@@ -872,7 +962,8 @@ class GardenUI
             ior: @placingLens.ior,
             diffuse: @placingLens.diffuse,
             reflective: @placingLens.reflective,
-            transmissive: @placingLens.transmissive
+            transmissive: @placingLens.transmissive,
+            name: null
         })
         @renderer.previewLens = null
         @placingLens = null
