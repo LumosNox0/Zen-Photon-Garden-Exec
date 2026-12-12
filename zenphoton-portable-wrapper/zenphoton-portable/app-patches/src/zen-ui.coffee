@@ -190,6 +190,13 @@ class GardenUI
                     @renderer.clear()
                     @renderer.redraw()
 
+                else if e.altKey or @tabSelect
+                    # Alt+click or Tab-hold: select an object without drawing.
+                    # This lets the user select segments, lenses, and lights
+                    # without accidentally starting a new wall.
+                    @selectAt xy[0], xy[1]
+                    @renderer.redraw()
+
                 else
                     # Left button: try to select an existing object first.
                     # If nothing is hit, start drawing a wall.
@@ -288,6 +295,15 @@ class GardenUI
                 rgb = @parseHexColor(hex)
                 return unless rgb
                 @undo.checkpoint()
+                # If a light is selected, update that specific light's color.
+                # Otherwise, update the primary light via the renderer.
+                if @selected and @selected.type == 'light'
+                    light = @renderer.lights[@selected.index]
+                    if light
+                        light.color = [rgb[0], rgb[1], rgb[2]]
+                        @renderer.clear()
+                        @updateLink()
+                        return
                 @renderer.setLightColor(rgb)
                 @syncLightColorInput()
 
@@ -469,6 +485,7 @@ class GardenUI
                     color: [1.0, 1.0, 1.0],
                     intensity: @renderer.lightIntensity
                 })
+                @setSelected({type: 'light', index: @renderer.lights.length - 1})
                 @renderer.clear()
                 @updateLink()
 
@@ -490,9 +507,18 @@ class GardenUI
                 @toggleFullscreen()
 
         # ---- Keyboard shortcuts ----
-        $(document).keydown (e) =>
-            return if e.target.tagName == 'INPUT'
-            key = String.fromCharCode(e.keyCode).toLowerCase()
+        # Tab-hold sets @tabSelect, which makes mouse clicks select objects
+        # instead of drawing. This lets the user select segments, lenses,
+        # and lights without accidentally starting a new wall.
+        @tabSelect = false
+        $(document)
+            .keydown (e) =>
+                if e.keyCode == 9  # Tab
+                    @tabSelect = true
+                    e.preventDefault()
+                    return
+                return if e.target.tagName == 'INPUT'
+                key = String.fromCharCode(e.keyCode).toLowerCase()
             if key == 'q'
                 e.preventDefault()
                 @undo.checkpoint()
@@ -520,6 +546,11 @@ class GardenUI
                 if @selected
                     e.preventDefault()
                     @deleteSelected()
+
+        $(document)
+            .keyup (e) =>
+                if e.keyCode == 9  # Tab released
+                    @tabSelect = false
 
         # ---- Load saved state ----
         saved = document.location.hash.replace('#', '')
@@ -564,30 +595,50 @@ class GardenUI
     # ---- Selection ----
 
     selectAt: (x, y) ->
-        # Try to select a lens first (lenses are on top), then a segment.
+        # Try to select a lens first (lenses are on top), then a light,
+        # then a segment. Lights are point sources, so hit-test by distance.
         lens = @lensAt x, y
         if lens
             idx = @renderer.lenses.indexOf(lens)
-            @selected = {type: 'lens', index: idx} if idx >= 0
-            @syncSelectionUI()
-            @refreshObjectList()
+            @setSelected({type: 'lens', index: idx}) if idx >= 0
             return
+
+        # Hit-test lights: nearest light within 16px.
+        if @renderer.lights and @renderer.lights.length > 0
+            bestIdx = -1
+            bestDist = 16
+            for i in [0...@renderer.lights.length]
+                light = @renderer.lights[i]
+                d = Math.sqrt((x - light.x)**2 + (y - light.y)**2)
+                if d < bestDist
+                    bestDist = d
+                    bestIdx = i
+            if bestIdx >= 0
+                @setSelected({type: 'light', index: bestIdx})
+                return
 
         # Hit-test segments: check distance from point to segment line.
         for i in [0...@renderer.segments.length]
             s = @renderer.segments[i]
-            if @pointToSegmentDist(x, y, s) < 5
-                @selected = {type: 'segment', index: i}
-                @syncSelectionUI()
-                @refreshObjectList()
+            if @pointToSegmentDist(x, y, s) < 6
+                @setSelected({type: 'segment', index: i})
                 return
 
         @clearSelection()
 
-    clearSelection: ->
-        @selected = null
+    setSelected: (sel) ->
+        @selected = sel
+        @renderer.selectedObject = sel
         @syncSelectionUI()
         @refreshObjectList()
+        @renderer.redraw()
+
+    clearSelection: ->
+        @selected = null
+        @renderer.selectedObject = null
+        @syncSelectionUI()
+        @refreshObjectList()
+        @renderer.redraw()
 
     syncSelectionUI: ->
         if @selected
@@ -607,9 +658,20 @@ class GardenUI
                     @ior = seg.ior or 1.5
                     @setSliderValue(@iorSlider, @ior - 1.0, @ior.toFixed(2))
                     @syncMaterialSliders(seg.diffuse, seg.reflective, seg.transmissive)
+            else if @selected.type == 'light'
+                # Sync light color and intensity to the selected light
+                light = @renderer.lights[@selected.index]
+                if light
+                    @syncLightColorToSelected(light)
         else
             $('#selectionActions').hide()
             @syncSegmentColorInput()
+
+    syncLightColorToSelected: (light) ->
+        # When a light is selected, push its color into the light color input
+        hex = @rgbToHex(light.color or [1.0, 1.0, 1.0])
+        $('#lightColorInput').val(hex)
+        $('#lightColorPicker').val(hex)
 
     syncMaterialSliders: (diff, refl, trans) ->
         @material[0].setValue(diff or 0)
@@ -664,6 +726,11 @@ class GardenUI
             @renderer.lenses.splice(@selected.index, 1)
         else if @selected.type == 'segment'
             @renderer.segments.splice(@selected.index, 1)
+        else if @selected.type == 'light'
+            @renderer.lights.splice(@selected.index, 1)
+            # If we deleted the primary light, reset lightX/lightY to default
+            if @renderer.lights.length == 0
+                @renderer.setDefaultLightSource()
         @clearSelection()
         @renderer.clear()
         @renderer.redraw()
@@ -680,16 +747,23 @@ class GardenUI
                 diffuse: lens.diffuse, reflective: lens.reflective, transmissive: lens.transmissive
             }
             @renderer.lenses.push(newLens)
-            @selected = {type: 'lens', index: @renderer.lenses.length - 1}
+            @setSelected({type: 'lens', index: @renderer.lenses.length - 1})
         else if @selected.type == 'segment'
             seg = @renderer.segments[@selected.index]
             newSeg = new Segment(seg.x0, seg.y0, seg.x1, seg.y1,
                 seg.diffuse, seg.reflective, seg.transmissive, seg.ior,
                 seg.color or [1.0, 1.0, 1.0])
             @renderer.segments.push(newSeg)
-            @selected = {type: 'segment', index: @renderer.segments.length - 1}
-        @syncSelectionUI()
-        @refreshObjectList()
+            @setSelected({type: 'segment', index: @renderer.segments.length - 1})
+        else if @selected.type == 'light'
+            light = @renderer.lights[@selected.index]
+            newLight = {
+                x: light.x + 20, y: light.y + 20,
+                color: (light.color or [1.0, 1.0, 1.0]).slice(),
+                intensity: light.intensity or @renderer.lightIntensity
+            }
+            @renderer.lights.push(newLight)
+            @setSelected({type: 'light', index: @renderer.lights.length - 1})
         @renderer.clear()
         @renderer.redraw()
         @updateLink()
@@ -708,6 +782,10 @@ class GardenUI
         for i in [0...@renderer.lenses.length]
             l = @renderer.lenses[i]
             items.push({type: 'lens', index: i, label: 'Lens ' + (i + 1), obj: l})
+
+        for i in [0...(@renderer.lights ? []).length]
+            light = @renderer.lights[i]
+            items.push({type: 'light', index: i, label: 'Light ' + (i + 1), obj: light})
 
         if items.length == 0
             container.append('<div class="obj-empty">No objects yet</div>')

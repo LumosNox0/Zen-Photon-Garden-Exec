@@ -117,6 +117,11 @@ class Renderer
         # @lightIntensity for backward compatibility with the single-light UI.
         @lights = []
 
+        # Selection highlight: the currently selected object, or null.
+        # {type: 'segment'|'lens'|'light', index: n} — used by redraw() to
+        # draw a highlight outline over the selected object.
+        @selectedObject = null
+
         # Light source color (RGB in [0,1]) and the dispersion band count.
         # Default to white light with 6 bands (full rainbow) so the spectrum
         # is visible through lenses on load. bandCount=1 keeps a single
@@ -541,6 +546,40 @@ class Renderer
         # placement aid, not a committed lens, so it keeps a subtle stroke.
         if @previewLens
             @drawLensBody @previewLens, stroke: true
+
+        # Draw a highlight outline over the currently selected object so the
+        # user can see which object is selected. Segments get a thick orange
+        # stroke; lenses get a dashed orange outline; lights get a glowing
+        # ring at their position.
+        if @selectedObject
+            if @selectedObject.type == 'segment'
+                s = @segments[@selectedObject.index]
+                if s
+                    @ctx.strokeStyle = '#ff6600'
+                    @ctx.lineWidth = 4
+                    @ctx.beginPath()
+                    @ctx.moveTo(s.x0, s.y0)
+                    @ctx.lineTo(s.x1, s.y1)
+                    @ctx.stroke()
+            else if @selectedObject.type == 'lens'
+                lens = @lenses[@selectedObject.index]
+                if lens
+                    @ctx.strokeStyle = '#ff6600'
+                    @ctx.lineWidth = 3
+                    @ctx.setLineDash([6, 4])
+                    @drawLensBody lens, stroke: true
+                    @ctx.setLineDash([])
+            else if @selectedObject.type == 'light'
+                light = @lights[@selectedObject.index]
+                if light
+                    @ctx.strokeStyle = '#ff6600'
+                    @ctx.lineWidth = 2
+                    @ctx.beginPath()
+                    @ctx.arc(light.x, light.y, 14, 0, Math.PI * 2)
+                    @ctx.stroke()
+                    @ctx.beginPath()
+                    @ctx.arc(light.x, light.y, 6, 0, Math.PI * 2)
+                    @ctx.stroke()
 
     drawLensBody: (lens, opts = {}) ->
         # Draw the lens as a clear-glass body with no border and no material
