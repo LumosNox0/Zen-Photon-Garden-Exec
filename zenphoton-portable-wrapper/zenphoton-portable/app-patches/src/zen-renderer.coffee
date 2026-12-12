@@ -305,12 +305,13 @@ class Renderer
     isDefaultLightSource: ->
         return @lightX == @width / 2 and @lightY == @height / 2
 
-    moveLight: (xy) ->
+    moveLight: (xy, lightIndex) ->
+        i = lightIndex or 0
         @lightX = Math.min( @width - 2, Math.max( 1, xy[0] ))
         @lightY = Math.min( @height - 2, Math.max( 1, xy[1] ))
-        if @lights.length > 0
-            @lights[0].x = @lightX
-            @lights[0].y = @lightY
+        if @lights.length > i
+            @lights[i].x = @lightX
+            @lights[i].y = @lightY
 
     setDefaultWalls: ->
         @walls = [
@@ -647,7 +648,11 @@ class Renderer
             ctx.lineWidth = 1.5
             ctx.setLineDash([])
         else
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.08)'
+            # No fill: the lens body is clear glass. Drawn only as a faint
+            # outline so the user can see where it is. The dark edge from a
+            # semi-transparent fill is avoided entirely.
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)'
+            ctx.lineWidth = 1.0
         ctx.beginPath()
         if isFlat
             # Flat slab: a thin rectangle centred on the optical axis, spanning
@@ -658,10 +663,7 @@ class Renderer
             @_drawConvexLens ctx, a, tt
         else
             @_drawConcaveLens ctx, a, tt
-        if opts.stroke
-            ctx.stroke()
-        else
-            ctx.fill()
+        ctx.stroke()
         ctx.restore()
 
     # Given a circle (cx,cy,R) and three points on it (start, end, mid),

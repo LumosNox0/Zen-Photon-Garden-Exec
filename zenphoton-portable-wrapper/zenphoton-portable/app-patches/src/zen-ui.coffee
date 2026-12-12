@@ -171,11 +171,36 @@ class GardenUI
                 xy = @mouseXY e
 
                 if e.shiftKey
-                    # Moving light! Shift-drag to reposition the light source.
+                    # Shift-drag to move: reposition the selected light, or
+                    # the nearest light if none is selected. If a segment or
+                    # lens is selected, shift-drag moves that object instead.
                     @undo.checkpoint()
-                    @movingLight = true
-                    @renderer.moveLight xy
-                    @renderer.clear()
+                    if @selected and @selected.type == 'light'
+                        @movingLight = @selected.index
+                        @renderer.moveLight xy, @selected.index
+                        @renderer.clear()
+                    else if @selected and (@selected.type == 'segment' or @selected.type == 'lens')
+                        @movingObject = {type: @selected.type, index: @selected.index, startX: xy[0], startY: xy[1], ox: 0, oy: 0, lastDx: 0, lastDy: 0}
+                        @renderer.clear()
+                    else
+                        # Find nearest light
+                        bestIdx = -1
+                        bestDist = Infinity
+                        if @renderer.lights and @renderer.lights.length > 0
+                            for i in [0...@renderer.lights.length]
+                                light = @renderer.lights[i]
+                                d = Math.sqrt((xy[0] - light.x)**2 + (xy[1] - light.y)**2)
+                                if d < bestDist
+                                    bestDist = d
+                                    bestIdx = i
+                        if bestIdx >= 0 and bestDist < 50
+                            @movingLight = bestIdx
+                            @renderer.moveLight xy, bestIdx
+                            @renderer.clear()
+                        else
+                            @movingLight = 0
+                            @renderer.moveLight xy, 0
+                            @renderer.clear()
 
                 else if e.ctrlKey
                     # Ctrl+drag: place a lens, created exactly like a line.
@@ -233,7 +258,11 @@ class GardenUI
                     e.preventDefault()
                     @lineToolEnd e
 
-                if @movingLight
+                if @movingObject
+                    e.preventDefault()
+                    @updateLink()
+                    @movingObject = null
+                if @movingLight != null and @movingLight != false
                     e.preventDefault()
                     @updateLink()
                     @movingLight = false
@@ -254,8 +283,33 @@ class GardenUI
                     e.preventDefault()
                     @lineToolMove e
 
-                if @movingLight
-                    @renderer.moveLight xy
+                if @movingObject
+                    dx = xy[0] - @movingObject.startX
+                    dy = xy[1] - @movingObject.startY
+                    @movingObject.ox = dx
+                    @movingObject.oy = dy
+                    deltaX = dx - @movingObject.lastDx
+                    deltaY = dy - @movingObject.lastDy
+                    @movingObject.lastDx = dx
+                    @movingObject.lastDy = dy
+                    if @movingObject.type == 'segment'
+                        s = @renderer.segments[@movingObject.index]
+                        if s
+                            s.x0 += deltaX
+                            s.y0 += deltaY
+                            s.x1 += deltaX
+                            s.y1 += deltaY
+                    else if @movingObject.type == 'lens'
+                        lens = @renderer.lenses[@movingObject.index]
+                        if lens
+                            lens.x0 += deltaX
+                            lens.y0 += deltaY
+                            lens.x1 += deltaX
+                            lens.y1 += deltaY
+                    @renderer.clear()
+                    e.preventDefault()
+                else if @movingLight != null and @movingLight != false
+                    @renderer.moveLight xy, @movingLight
                     @renderer.clear()
                     e.preventDefault()
 

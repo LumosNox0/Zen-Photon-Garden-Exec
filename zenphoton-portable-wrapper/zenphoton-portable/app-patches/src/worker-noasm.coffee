@@ -470,13 +470,19 @@ renderLoopColor = (arrays, bands, d, b, accurate, imgWidth) ->
         # light's channel value equally across all active bands so the
         # aggregate still matches. Individual band hues shift slightly at
         # very low band counts, but the aggregate is always correct.
+        # Normalize color distribution only — do NOT include band.intensity
+        # in the denominator. Including intensity here would cancel it out
+        # (the normalization scale would be inversely proportional to
+        # intensity, making the slider have no visible effect). By
+        # normalizing the color distribution alone, intensity remains as a
+        # brightness multiplier on the final rendered output.
         sumR = 0.0
         sumG = 0.0
         sumB = 0.0
         for band in activeBands
-            sumR += band.intensity * band.color[0]
-            sumG += band.intensity * band.color[1]
-            sumB += band.intensity * band.color[2]
+            sumR += band.color[0]
+            sumG += band.color[1]
+            sumB += band.color[2]
         scaleR = if sumR > 0.0 then lr / sumR else 0.0
         scaleG = if sumG > 0.0 then lg / sumG else 0.0
         scaleB = if sumB > 0.0 then lb / sumB else 0.0
