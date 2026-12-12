@@ -31,7 +31,7 @@ class Segment
     # Default 1.5 matches the IOR slider's midpoint; 1.0 would mean no bending.
     # @color is the segment's RGB tint [0,1]. White (default) means no tint;
     # colored segments tint the light that scatters off or passes through them.
-    constructor: (@x0, @y0, @x1, @y1, @diffuse, @reflective, @transmissive, @ior = 1.5, @color = [1.0, 1.0, 1.0]) ->
+    constructor: (@x0, @y0, @x1, @y1, @diffuse, @reflective, @transmissive, @ior = 1.5, @color = [1.0, 1.0, 1.0], @name = null) ->
 
     length: ->
         dx = @x1 - @x0
@@ -116,6 +116,11 @@ class Renderer
         # The primary light (index 0) mirrors @lightX/@lightY/@lightColor/
         # @lightIntensity for backward compatibility with the single-light UI.
         @lights = []
+
+        # Selection highlight: the currently selected object, or null.
+        # {type: 'segment'|'lens'|'light', index: n} — used by redraw() to
+        # draw a highlight outline over the selected object.
+        @selectedObject = null
 
         # Light source color (RGB in [0,1]) and the dispersion band count.
         # Default to white light with 6 bands (full rainbow) so the spectrum
@@ -295,7 +300,7 @@ class Renderer
     setDefaultLightSource: ->
         @lightX = @width / 2
         @lightY = @height / 2
-        @lights = [{x: @lightX, y: @lightY, color: @lightColor, intensity: @lightIntensity}]
+        @lights = [{x: @lightX, y: @lightY, color: @lightColor, intensity: @lightIntensity, name: null}]
 
     isDefaultLightSource: ->
         return @lightX == @width / 2 and @lightY == @height / 2
@@ -542,6 +547,40 @@ class Renderer
         if @previewLens
             @drawLensBody @previewLens, stroke: true
 
+        # Draw a highlight outline over the currently selected object so the
+        # user can see which object is selected. Segments get a thick orange
+        # stroke; lenses get a dashed orange outline; lights get a glowing
+        # ring at their position.
+        if @selectedObject
+            if @selectedObject.type == 'segment'
+                s = @segments[@selectedObject.index]
+                if s
+                    @ctx.strokeStyle = '#ff6600'
+                    @ctx.lineWidth = 4
+                    @ctx.beginPath()
+                    @ctx.moveTo(s.x0, s.y0)
+                    @ctx.lineTo(s.x1, s.y1)
+                    @ctx.stroke()
+            else if @selectedObject.type == 'lens'
+                lens = @lenses[@selectedObject.index]
+                if lens
+                    @ctx.strokeStyle = '#ff6600'
+                    @ctx.lineWidth = 3
+                    @ctx.setLineDash([6, 4])
+                    @drawLensBody lens, stroke: true
+                    @ctx.setLineDash([])
+            else if @selectedObject.type == 'light'
+                light = @lights[@selectedObject.index]
+                if light
+                    @ctx.strokeStyle = '#ff6600'
+                    @ctx.lineWidth = 2
+                    @ctx.beginPath()
+                    @ctx.arc(light.x, light.y, 14, 0, Math.PI * 2)
+                    @ctx.stroke()
+                    @ctx.beginPath()
+                    @ctx.arc(light.x, light.y, 6, 0, Math.PI * 2)
+                    @ctx.stroke()
+
     drawLensBody: (lens, opts = {}) ->
         # Draw the lens as a clear-glass body with no border and no material
         # color (the material is shown by the light, not by color). The shape
@@ -724,7 +763,7 @@ class Renderer
     cloneSegment: (s) ->
         # Preserve the Segment class (it has the length() method used by
         # trimSegments), but copy every field so it is independent.
-        return new Segment(s.x0, s.y0, s.x1, s.y1, s.diffuse, s.reflective, s.transmissive, s.ior, s.color or [1.0, 1.0, 1.0])
+        return new Segment(s.x0, s.y0, s.x1, s.y1, s.diffuse, s.reflective, s.transmissive, s.ior, s.color or [1.0, 1.0, 1.0], s.name)
 
     cloneLens: (lens) ->
         return {
@@ -738,6 +777,7 @@ class Renderer
             diffuse: lens.diffuse
             reflective: lens.reflective
             transmissive: lens.transmissive
+            name: lens.name
         }
 
     setState: (record) ->
